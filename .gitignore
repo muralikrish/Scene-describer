@@ -1,0 +1,29 @@
+# Python virtual environment
+python/.venv/
+.venv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# macOS
+.DS_Store
+**/.DS_Store
+
+# PyTorch model checkpoints (large files)
+*.pt
+*.pth
+!python/scene_classifier.pt
+
+# Xcode
+xcuserdata/
+*.xcuserstate
+DerivedData/
+*.xccheckout
+*.moved-aside

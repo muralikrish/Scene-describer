@@ -1,0 +1,22 @@
+name: SceneDescriber
+options:
+  bundleIdPrefix: com.manning
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15.0"
+
+targets:
+  SceneDescriber:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: SceneDescriber
+    info:
+      path: SceneDescriber/Info.plist
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.manning.scenedescriber
+      SWIFT_VERSION: "5.9"
+      DEVELOPMENT_TEAM: ""          # ← Fill in your Apple Developer Team ID
+      CODE_SIGN_STYLE: Automatic
+      TARGETED_DEVICE_FAMILY: "1"   # iPhone only
