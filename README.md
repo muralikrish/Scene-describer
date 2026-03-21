@@ -2,6 +2,10 @@
 
 This document covers the complete implementation of the Scene Describer app — a real-time accessibility tool that classifies a user's surroundings and speaks the result aloud. It follows the three-step CoreML deployment workflow.
 
+## Demo
+
+<video src="docs/Scene-describer-demo.mp4" controls width="100%"></video>
+
 ---
 
 ## Project Structure
