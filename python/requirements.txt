@@ -3,3 +3,5 @@ torchvision>=0.16.0
 coremltools>=7.1
 numpy>=1.24.0
 Pillow>=10.0.0
+scikit-learn>=1.3.0
+matplotlib>=3.8.0

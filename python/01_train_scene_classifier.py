@@ -20,10 +20,16 @@ from torchvision import models, transforms, datasets
 from pathlib import Path
 import json
 import time
+import numpy as np
+import matplotlib
+matplotlib.use("Agg")   # headless — no display needed (works on all machines)
+import matplotlib.pyplot as plt
+from sklearn.metrics import confusion_matrix, classification_report
 
 # ── Configuration ─────────────────────────────────────────────────────────────
 DATASET_DIR     = Path("./dataset")
 MODEL_SAVE_PATH = Path("./scene_classifier.pt")
+RESULTS_DIR     = Path("./results")   # all output graphs/reports saved here
 IMAGE_SIZE      = 224       # MobileNetV2 native input size
 BATCH_SIZE      = 32
 EPOCHS          = 10
@@ -127,6 +133,126 @@ def validate(model, loader, criterion, device):
     return running_loss / total, correct / total
 
 
+def per_class_accuracy(model, loader, class_names, device):
+    """Print accuracy broken down by each scene class."""
+    model.eval()
+    class_correct = [0] * len(class_names)
+    class_total   = [0] * len(class_names)
+    with torch.no_grad():
+        for images, labels in loader:
+            images, labels = images.to(device), labels.to(device)
+            outputs = model(images)
+            preds = outputs.argmax(1)
+            for label, pred in zip(labels, preds):
+                class_total[label.item()]   += 1
+                class_correct[label.item()] += int(pred == label)
+    print("\n  Per-class accuracy (validation):")
+    for i, name in enumerate(class_names):
+        if class_total[i] > 0:
+            acc = 100 * class_correct[i] / class_total[i]
+            bar = '█' * int(acc // 5) + '░' * (20 - int(acc // 5))
+            print(f"    {name:<15} {bar} {acc:5.1f}%  ({class_correct[i]}/{class_total[i]})")
+        else:
+            print(f"    {name:<15} no samples")
+
+
+# ── Evaluation helpers ────────────────────────────────────────────────────────
+def get_all_predictions(model, loader, device):
+    """Return (true_labels, predicted_labels) lists for an entire DataLoader."""
+    model.eval()
+    all_labels, all_preds = [], []
+    with torch.no_grad():
+        for images, labels in loader:
+            images = images.to(device)
+            preds = model(images).argmax(1).cpu().tolist()
+            all_preds.extend(preds)
+            all_labels.extend(labels.tolist())
+    return all_labels, all_preds
+
+
+# ── Plotting helpers ───────────────────────────────────────────────────────────
+def plot_training_curves(history, save_dir: Path):
+    """Save side-by-side loss and accuracy curves as training_curves.png."""
+    epochs = [h["epoch"]  for h in history]
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
+
+    ax1.plot(epochs, [h["tr_loss"] for h in history], label="Train", marker="o")
+    ax1.plot(epochs, [h["vl_loss"] for h in history], label="Val",   marker="s")
+    ax1.set_title("Loss vs Epoch")
+    ax1.set_xlabel("Epoch")
+    ax1.set_ylabel("Loss")
+    ax1.legend()
+    ax1.grid(True, alpha=0.3)
+
+    ax2.plot(epochs, [h["tr_acc"] for h in history], label="Train", marker="o")
+    ax2.plot(epochs, [h["vl_acc"] for h in history], label="Val",   marker="s")
+    ax2.set_title("Accuracy vs Epoch")
+    ax2.set_xlabel("Epoch")
+    ax2.set_ylabel("Accuracy (%)")
+    ax2.set_ylim(0, 105)
+    ax2.legend()
+    ax2.grid(True, alpha=0.3)
+
+    fig.tight_layout()
+    out = save_dir / "training_curves.png"
+    fig.savefig(out, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    print(f"  Saved → {out}")
+
+
+def plot_confusion_matrix(cm, class_names, save_dir: Path):
+    """Save an annotated confusion matrix heatmap as confusion_matrix.png."""
+    fig, ax = plt.subplots(figsize=(8, 6))
+    im = ax.imshow(cm, interpolation="nearest", cmap="Blues")
+    fig.colorbar(im, ax=ax)
+    ax.set_xticks(range(len(class_names)))
+    ax.set_yticks(range(len(class_names)))
+    ax.set_xticklabels(class_names, rotation=45, ha="right", fontsize=9)
+    ax.set_yticklabels(class_names, fontsize=9)
+    ax.set_xlabel("Predicted label")
+    ax.set_ylabel("True label")
+    ax.set_title("Confusion Matrix (Validation Set)")
+
+    thresh = cm.max() / 2.0
+    for i in range(len(class_names)):
+        for j in range(len(class_names)):
+            ax.text(j, i, str(cm[i, j]),
+                    ha="center", va="center", fontsize=10,
+                    color="white" if cm[i, j] > thresh else "black")
+
+    fig.tight_layout()
+    out = save_dir / "confusion_matrix.png"
+    fig.savefig(out, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    print(f"  Saved → {out}")
+
+
+def plot_per_class_metrics(report_dict, class_names, save_dir: Path):
+    """Save a grouped bar chart (precision / recall / F1) as per_class_metrics.png."""
+    metrics = ["precision", "recall", "f1-score"]
+    x = np.arange(len(class_names))
+    width = 0.25
+
+    fig, ax = plt.subplots(figsize=(10, 5))
+    for i, metric in enumerate(metrics):
+        values = [report_dict[cls][metric] for cls in class_names]
+        ax.bar(x + i * width, values, width, label=metric.capitalize())
+
+    ax.set_xticks(x + width)
+    ax.set_xticklabels(class_names, rotation=30, ha="right", fontsize=9)
+    ax.set_ylim(0, 1.1)
+    ax.set_ylabel("Score")
+    ax.set_title("Per-Class Precision / Recall / F1 (Validation Set)")
+    ax.legend()
+    ax.grid(axis="y", alpha=0.3)
+
+    fig.tight_layout()
+    out = save_dir / "per_class_metrics.png"
+    fig.savefig(out, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    print(f"  Saved → {out}")
+
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 def main():
     device = torch.device(
@@ -169,18 +295,33 @@ def main():
     scheduler = optim.lr_scheduler.StepLR(optimizer, step_size=3, gamma=0.5)
 
     best_val_acc = 0.0
+    history = []  # track all epoch results for summary table
     for epoch in range(EPOCHS):
         print(f"\nEpoch {epoch+1}/{EPOCHS}")
         t0 = time.time()
         tr_loss, tr_acc = train_epoch(model, train_loader, criterion, optimizer, device)
         vl_loss, vl_acc = validate(model, val_loader, criterion, device)
         scheduler.step()
+        elapsed = time.time() - t0
+        flag = ""
         print(f"  Train: loss={tr_loss:.4f} acc={100*tr_acc:.1f}% | "
               f"Val: loss={vl_loss:.4f} acc={100*vl_acc:.1f}% | "
-              f"Time: {time.time()-t0:.0f}s")
+              f"Time: {elapsed:.0f}s")
+
+        # Overfitting warning: train acc >> val acc by more than 15%
+        gap = tr_acc - vl_acc
+        if gap > 0.15:
+            print(f"  ⚠ Overfitting gap: train={100*tr_acc:.1f}% vs val={100*vl_acc:.1f}% (gap={100*gap:.1f}%)")
+
+        history.append({
+            "epoch": epoch + 1,
+            "tr_loss": tr_loss, "tr_acc": 100 * tr_acc,
+            "vl_loss": vl_loss, "vl_acc": 100 * vl_acc,
+        })
 
         if vl_acc > best_val_acc:
             best_val_acc = vl_acc
+            flag = " ✓ best"
             torch.save({
                 "epoch": epoch + 1,
                 "model_state_dict": model.state_dict(),
@@ -189,8 +330,53 @@ def main():
             }, MODEL_SAVE_PATH)
             print(f"  ✓ New best saved ({100*vl_acc:.1f}%)")
 
-    print(f"\nBest validation accuracy: {100*best_val_acc:.1f}%")
-    print(f"Model saved → {MODEL_SAVE_PATH}")
+    # ── Final summary table ────────────────────────────────────────────────
+    print("\n" + "─" * 65)
+    print(f"  {'Epoch':>5}  {'Train Loss':>10}  {'Train Acc':>9}  {'Val Loss':>8}  {'Val Acc':>7}")
+    print("─" * 65)
+    for h in history:
+        marker = " ←best" if h["vl_acc"] == 100 * best_val_acc else ""
+        print(f"  {h['epoch']:>5}  {h['tr_loss']:>10.4f}  {h['tr_acc']:>8.1f}%  "
+              f"{h['vl_loss']:>8.4f}  {h['vl_acc']:>6.1f}%{marker}")
+    print("─" * 65)
+    print(f"  Best validation accuracy: {100*best_val_acc:.1f}%")
+    print(f"  Model saved → {MODEL_SAVE_PATH}")
+
+    # ── Load best checkpoint for all final evaluation ────────────────────────
+    print("\nLoading best model for final evaluation...")
+    checkpoint = torch.load(MODEL_SAVE_PATH, map_location=device)
+    model.load_state_dict(checkpoint["model_state_dict"])
+    class_names = train_ds.classes
+
+    per_class_accuracy(model, val_loader, class_names, device)
+
+    # Collect all predictions in one pass (used for every sklearn metric)
+    all_labels, all_preds = get_all_predictions(model, val_loader, device)
+
+    # ── Classification report (precision / recall / F1) ───────────────────────
+    RESULTS_DIR.mkdir(exist_ok=True)
+    report_str  = classification_report(all_labels, all_preds, target_names=class_names)
+    report_dict = classification_report(all_labels, all_preds, target_names=class_names,
+                                        output_dict=True)
+    print("\n  Classification Report:")
+    print(report_str)
+    with open(RESULTS_DIR / "classification_report.txt", "w") as f:
+        f.write(report_str)
+    print(f"  Saved → {RESULTS_DIR / 'classification_report.txt'}")
+
+    # ── Save training history JSON ─────────────────────────────────────────────
+    with open(RESULTS_DIR / "training_history.json", "w") as f:
+        json.dump(history, f, indent=2)
+    print(f"  Saved → {RESULTS_DIR / 'training_history.json'}")
+
+    # ── Generate plots ────────────────────────────────────────────────────────
+    print("\nGenerating research plots...")
+    cm = confusion_matrix(all_labels, all_preds)
+    plot_training_curves(history, RESULTS_DIR)           # training_curves.png
+    plot_confusion_matrix(cm, class_names, RESULTS_DIR)  # confusion_matrix.png
+    plot_per_class_metrics(report_dict, class_names, RESULTS_DIR)  # per_class_metrics.png
+
+    print(f"\nAll results saved to {RESULTS_DIR}/")
 
 
 if __name__ == "__main__":
