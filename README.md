@@ -4,7 +4,7 @@ This document covers the complete implementation of the Scene Describer app — 
 
 ## Demo
 
-<video src="docs/Scene-describer-demo.mp4" controls width="100%"></video>
+[![Scene Describer Demo](https://img.youtube.com/vi/BLjqw0zvxbg/0.jpg)](https://youtube.com/shorts/BLjqw0zvxbg?feature=share)
 
 ---
 
